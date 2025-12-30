@@ -1,13 +1,11 @@
 
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { db, ref, set, push, onValue, signOut, auth } from '../firebase';
+import { db, ref, set, push, onValue, signOut, auth, remove } from '../firebase';
 import { UserState, Room } from '../types';
 import { LogOut, Plus, Play, User, Users, Trophy } from 'lucide-react';
 
-interface LobbyProps {
-  user: UserState;
-}
+interface LobbyProps { user: UserState; }
 
 const Lobby: React.FC<LobbyProps> = ({ user }) => {
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -21,7 +19,19 @@ const Lobby: React.FC<LobbyProps> = ({ user }) => {
         const roomList = Object.keys(data).map((id) => ({
           ...data[id],
           id,
-        })).filter(room => room.status === 'waiting');
+        })).filter(room => {
+          // 유효한 방만 표시: 대기 중이고, 플레이어가 1명 이상 있어야 함
+          const playerCount = room.players ? Object.keys(room.players).length : 0;
+          return room.status === 'waiting' && playerCount > 0;
+        });
+
+        // 만약 플레이어가 0명인 방이 있다면 DB에서 직접 삭제 (자동 청소)
+        Object.keys(data).forEach(id => {
+          if (!data[id].players || Object.keys(data[id].players).length === 0) {
+            remove(ref(db, `rooms/${id}`));
+          }
+        });
+
         setRooms(roomList);
       } else {
         setRooms([]);
@@ -52,7 +62,6 @@ const Lobby: React.FC<LobbyProps> = ({ user }) => {
           }
         }
       };
-
       await set(newRoomRef, roomData);
       navigate(`/room/${roomId}`);
     }
@@ -86,7 +95,6 @@ const Lobby: React.FC<LobbyProps> = ({ user }) => {
 
       <main>
         <div className="flex flex-col md:flex-row gap-8">
-          {/* 방 만들기 섹션 */}
           <div className="md:w-1/3">
             <button
               onClick={createRoom}
@@ -100,7 +108,6 @@ const Lobby: React.FC<LobbyProps> = ({ user }) => {
             </button>
           </div>
 
-          {/* 방 목록 섹션 */}
           <div className="md:w-2/3">
             <div className="flex items-center gap-2 mb-6">
               <Users className="text-green-600" size={32} />
@@ -152,25 +159,11 @@ const Lobby: React.FC<LobbyProps> = ({ user }) => {
       </main>
       
       <div className="mt-12 text-center p-8 bg-blue-50 rounded-[3rem] border-4 border-blue-100 shadow-sm relative overflow-hidden">
-        <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none rotate-12">
-           <Trophy size={100} />
-        </div>
-        <h4 className="text-2xl font-black text-blue-800 mb-4 flex items-center justify-center gap-2">
-           어떻게 노나요? 🎮
-        </h4>
+        <h4 className="text-2xl font-black text-blue-800 mb-4 flex items-center justify-center gap-2">어떻게 노나요? 🎮</h4>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-base font-bold text-blue-700">
-          <div className="bg-white p-4 rounded-3xl shadow-sm border-2 border-blue-50">
-             <span className="block text-3xl mb-1">🏠</span>
-             1. 방을 만들거나 들어간다!
-          </div>
-          <div className="bg-white p-4 rounded-3xl shadow-sm border-2 border-blue-50">
-             <span className="block text-3xl mb-1">🤝</span>
-             2. 친구들이 오길 기다린다!
-          </div>
-          <div className="bg-white p-4 rounded-3xl shadow-sm border-2 border-blue-50">
-             <span className="block text-3xl mb-1">🪰</span>
-             3. 30초 동안 파리를 광클한다!
-          </div>
+          <div className="bg-white p-4 rounded-3xl shadow-sm border-2 border-blue-50">1. 방을 만들거나 들어간다!</div>
+          <div className="bg-white p-4 rounded-3xl shadow-sm border-2 border-blue-50">2. 친구들이 오길 기다린다!</div>
+          <div className="bg-white p-4 rounded-3xl shadow-sm border-2 border-blue-50">3. 30초 동안 파리를 광클한다!</div>
         </div>
       </div>
     </div>

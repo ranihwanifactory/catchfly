@@ -6,12 +6,10 @@ import { UserState, Room, Player } from '../types';
 import { Share2, ArrowLeft, Trophy, Timer, Zap, Trash2, Heart } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
-interface GameRoomProps {
-  user: UserState;
-}
+interface GameRoomProps { user: UserState; }
 
-const GAME_DURATION = 30; // 초 단위
-const FLY_LIFESPAN = 1500; // 파리가 화면에 머무는 시간 (밀리초)
+const GAME_DURATION = 30; 
+const FLY_LIFESPAN = 1300; // 파리가 좀 더 빨리 사라져서 긴박감 유도
 
 const GameRoom: React.FC<GameRoomProps> = ({ user }) => {
   const { roomId } = useParams<{ roomId: string }>();
@@ -44,11 +42,13 @@ const GameRoom: React.FC<GameRoomProps> = ({ user }) => {
       ready: true,
     });
 
+    // 플레이어 퇴장 시 제거
     onDisconnect(playerRef).remove();
 
     const hostIdRef = ref(db, `rooms/${roomId}/hostId`);
     onValue(hostIdRef, (snapshot) => {
       if (snapshot.val() === user.uid) {
+        // 호스트 퇴장 시 방 전체 삭제
         onDisconnect(roomRef).remove();
       }
     });
@@ -81,39 +81,37 @@ const GameRoom: React.FC<GameRoomProps> = ({ user }) => {
     }
   }, [room?.status, room?.gameStartedAt]);
 
-  // 파리 생성 및 소멸 로직
   useEffect(() => {
     if (room?.status === 'playing') {
-      // 파리 생성 타이머 (주기적으로 새로운 파리 등장)
       const spawnFly = () => {
         setFlies(prev => {
-          if (prev.length >= 20) return prev; // 최대 마리수 제한
+          if (prev.length >= 25) return prev; 
           return [...prev, {
             id: ++nextFlyId.current,
-            x: Math.random() * 80 + 10, // 10% ~ 90% 범위 내 랜덤
-            y: Math.random() * 80 + 10, // 10% ~ 90% 범위 내 랜덤
+            // 5% ~ 95% 사이의 모든 영역에서 랜덤하게 등장
+            x: Math.random() * 90 + 5,
+            y: Math.random() * 90 + 5,
             createdAt: Date.now(),
-            offset: Math.random() * 1000 // 각 파리마다 다른 흔들림 효과를 위해
+            offset: Math.random() * 2000 
           }];
         });
       };
 
-      const spawnInterval = setInterval(spawnFly, 350); // 더 자주 나타나게 설정
+      const spawnInterval = setInterval(spawnFly, 300);
 
-      // 파리 수명 관리 및 움직임 애니메이션
       const updateFlies = () => {
         const now = Date.now();
         setFlies(prev => 
           prev
-            .filter(fly => now - fly.createdAt < FLY_LIFESPAN) // 수명이 다한 파리 삭제
+            .filter(fly => now - fly.createdAt < FLY_LIFESPAN)
             .map(fly => {
-              // 실제 파리처럼 미세하게 떨리는 움직임 추가
-              const jitterX = (Math.sin((now + fly.offset) / 50) * 0.5);
-              const jitterY = (Math.cos((now + fly.offset) / 50) * 0.5);
+              // 윙윙거리는 움직임을 조금 더 크게 설정
+              const jitterX = (Math.sin((now + fly.offset) / 40) * 0.8);
+              const jitterY = (Math.cos((now + fly.offset) / 40) * 0.8);
               return {
                 ...fly,
-                x: Math.max(5, Math.min(95, fly.x + jitterX)),
-                y: Math.max(5, Math.min(95, fly.y + jitterY)),
+                x: Math.max(2, Math.min(98, fly.x + jitterX)),
+                y: Math.max(2, Math.min(98, fly.y + jitterY)),
               };
             })
         );
@@ -193,48 +191,46 @@ const GameRoom: React.FC<GameRoomProps> = ({ user }) => {
   if (!room) return null;
 
   return (
-    <div className="min-h-screen flex flex-col overflow-hidden bg-green-50">
+    <div className="h-screen flex flex-col overflow-hidden bg-green-50">
       {/* 상단바 */}
-      <div className="bg-white p-4 shadow-xl flex justify-between items-center z-10 border-b-4 border-green-100">
+      <div className="bg-white p-4 shadow-xl flex justify-between items-center z-10 border-b-4 border-green-100 h-20">
         <button onClick={leaveRoom} className="p-3 bg-gray-50 hover:bg-red-50 text-gray-600 hover:text-red-500 rounded-2xl transition-all flex items-center gap-2 font-black shadow-sm active:translate-y-[2px]">
           <ArrowLeft size={24} />
           <span className="hidden sm:inline">나가기</span>
         </button>
         
         <div className="flex-1 text-center">
-          <h1 className="text-2xl font-black text-green-700 tracking-tighter">
-            {room.status === 'playing' ? (
-              <div className="flex items-center justify-center gap-3 bg-red-50 w-fit mx-auto px-6 py-2 rounded-full border-2 border-red-200">
-                <Timer className="animate-pulse text-red-500" size={28} />
-                <span className="text-red-600 font-black text-3xl tabular-nums">{timeLeft}초!</span>
-              </div>
-            ) : room.status === 'finished' ? (
-              <span className="text-yellow-600 text-3xl">🏁 대결 종료! 🏁</span>
-            ) : (
-              <span className="text-blue-500">대기실에서 친구 기다리기..</span>
-            )}
-          </h1>
+          {room.status === 'playing' ? (
+            <div className="flex items-center justify-center gap-3 bg-red-50 w-fit mx-auto px-6 py-2 rounded-full border-2 border-red-200">
+              <Timer className="animate-pulse text-red-500" size={24} />
+              <span className="text-red-600 font-black text-2xl tabular-nums">{timeLeft}초!</span>
+            </div>
+          ) : room.status === 'finished' ? (
+            <span className="text-yellow-600 text-2xl font-black">🏁 대결 종료! 🏁</span>
+          ) : (
+            <span className="text-blue-500 font-black">대기실에서 친구 기다리기..</span>
+          )}
         </div>
 
-        <div className="flex gap-3">
+        <div className="flex gap-2">
           {room.status === 'waiting' && (
-            <button onClick={shareLink} className="p-3 bg-blue-500 text-white rounded-2xl hover:bg-blue-600 transition-all shadow-[0_4px_0_rgb(29,78,216)] active:shadow-none active:translate-y-[4px]" title="초대하기">
+            <button onClick={shareLink} className="p-3 bg-blue-500 text-white rounded-2xl hover:bg-blue-600 transition-all shadow-[0_4px_0_rgb(29,78,216)] active:shadow-none active:translate-y-[4px]">
               <Share2 size={24} />
             </button>
           )}
           {room.hostId === user.uid && (
-            <button onClick={leaveRoom} className="p-3 bg-red-100 text-red-600 rounded-2xl hover:bg-red-200 transition-all shadow-sm active:scale-95">
+            <button onClick={leaveRoom} className="p-3 bg-red-100 text-red-600 rounded-2xl hover:bg-red-200 transition-all shadow-sm">
               <Trash2 size={24} />
             </button>
           )}
         </div>
       </div>
 
-      {/* 게임 영역 */}
-      <div className="flex-1 relative bg-green-100 overflow-hidden cursor-crosshair">
-        {/* 풀밭 느낌 배경 */}
+      {/* 게임 영역 - h-full과 flex-1을 조합하여 화면 끝까지 채움 */}
+      <div className="flex-1 relative bg-green-100 overflow-hidden cursor-crosshair h-full">
+        {/* 풀밭 배경 */}
         <div className="absolute inset-0 opacity-10 pointer-events-none select-none overflow-hidden flex flex-wrap gap-10 p-10">
-           {Array.from({length: 20}).map((_, i) => <Heart key={i} size={48} className="text-green-800" fill="currentColor" />)}
+           {Array.from({length: 30}).map((_, i) => <Heart key={i} size={48} className="text-green-800" fill="currentColor" />)}
         </div>
         
         {room.status === 'waiting' && (
@@ -245,10 +241,10 @@ const GameRoom: React.FC<GameRoomProps> = ({ user }) => {
               </h2>
               <div className="space-y-4 mb-10 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
                 {playersList.map((p) => (
-                  <div key={p.uid} className="flex items-center gap-4 bg-green-50 p-4 rounded-3xl border-4 border-green-100 shadow-sm transform transition-all hover:scale-[1.02]">
+                  <div key={p.uid} className="flex items-center gap-4 bg-green-50 p-4 rounded-3xl border-4 border-green-100 shadow-sm">
                     <img src={p.photoURL} className="w-12 h-12 rounded-full border-4 border-white shadow-md" alt={p.name} />
                     <span className="flex-1 text-left font-black text-green-900 text-xl truncate">{p.name}</span>
-                    <div className="bg-green-400 text-white text-xs font-black px-3 py-1 rounded-full shadow-sm animate-pulse">참여함!</div>
+                    <div className="bg-green-400 text-white text-xs font-black px-3 py-1 rounded-full animate-pulse">참여!</div>
                   </div>
                 ))}
               </div>
@@ -263,7 +259,7 @@ const GameRoom: React.FC<GameRoomProps> = ({ user }) => {
                 </button>
               ) : (
                 <div className="animate-bounce mt-4 bg-blue-100 p-4 rounded-2xl border-2 border-blue-200">
-                  <p className="text-blue-700 font-black text-lg">방장이 시작하길 기다리는 중... 👀</p>
+                  <p className="text-blue-700 font-black text-lg">방장이 시작하길 기다려요.. 👀</p>
                 </div>
               )}
             </div>
@@ -271,12 +267,12 @@ const GameRoom: React.FC<GameRoomProps> = ({ user }) => {
         )}
 
         {room.status === 'playing' && (
-          <div className="w-full h-full relative">
+          <div className="absolute inset-0 w-full h-full">
             {flies.map(fly => {
               const now = Date.now();
               const lifeLeft = FLY_LIFESPAN - (now - fly.createdAt);
-              const opacity = Math.min(1, lifeLeft / 300); // 사라지기 0.3초 전부터 투명해짐
-              const scale = lifeLeft > FLY_LIFESPAN - 200 ? 1.5 : (lifeLeft < 200 ? 0 : 1); // 등장/퇴장 애니메이션
+              const opacity = Math.min(1, lifeLeft / 300); 
+              const scale = lifeLeft > FLY_LIFESPAN - 200 ? 1.4 : (lifeLeft < 200 ? 0 : 1); 
 
               return (
                 <div
@@ -285,26 +281,25 @@ const GameRoom: React.FC<GameRoomProps> = ({ user }) => {
                     e.stopPropagation();
                     catchFly(fly.id);
                   }}
-                  className="absolute w-20 h-20 flex items-center justify-center select-none"
+                  className="absolute w-24 h-24 flex items-center justify-center select-none"
                   style={{
                     left: `${fly.x}%`,
                     top: `${fly.y}%`,
                     transform: `translate(-50%, -50%) scale(${scale})`,
                     opacity: opacity,
-                    transition: 'transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.2s',
+                    transition: 'transform 0.1s linear, opacity 0.2s',
+                    zIndex: 10,
                   }}
                 >
-                  <div className="relative group cursor-pointer active:scale-75 transition-transform">
-                    <span className="text-6xl filter drop-shadow-2xl select-none block animate-buzz">🪰</span>
-                    {/* 터치 판정 범위를 넓히기 위한 투명 레이어 */}
-                    <div className="absolute inset-0 rounded-full bg-red-400/0 active:bg-red-400/20 scale-150 transition-all"></div>
+                  <div className="relative cursor-pointer active:scale-125 transition-transform">
+                    <span className="text-6xl filter drop-shadow-2xl animate-buzz block">🪰</span>
+                    <div className="absolute inset-0 rounded-full bg-transparent scale-[1.5]"></div>
                   </div>
                 </div>
               );
             })}
             
-            {/* 상단 현재 내 점수 표시 */}
-            <div className="absolute top-4 left-4 bg-white/90 backdrop-blur-md px-6 py-3 rounded-3xl border-4 border-green-300 shadow-xl pointer-events-none">
+            <div className="absolute top-4 left-4 bg-white/90 backdrop-blur-md px-6 py-3 rounded-3xl border-4 border-green-300 shadow-xl pointer-events-none z-20">
                <span className="text-green-500 font-black text-sm block">나의 점수</span>
                <span className="text-4xl font-black text-green-800">{room.players[user.uid]?.score || 0}점</span>
             </div>
@@ -317,21 +312,20 @@ const GameRoom: React.FC<GameRoomProps> = ({ user }) => {
               <div className="w-24 h-24 bg-yellow-400 rounded-full flex items-center justify-center mx-auto mb-6 border-4 border-white shadow-xl animate-bounce">
                 <Trophy size={48} className="text-white" fill="currentColor" />
               </div>
-              <h2 className="text-4xl font-black text-gray-800 mb-2 tracking-tighter">축하합니다!</h2>
+              <h2 className="text-4xl font-black text-gray-800 mb-2">승리 축하!</h2>
               <div className="text-2xl font-black text-blue-600 mb-8 p-3 bg-blue-50 rounded-2xl border-2 border-blue-100">
                 🥇 승리자: {room.winner}
               </div>
               
               <div className="space-y-3 mb-10 border-t-4 border-gray-100 pt-6">
-                <h3 className="text-gray-400 font-black text-sm mb-4">🏆 최종 순위 🏆</h3>
                 {playersList.sort((a,b) => b.score - a.score).map((p, idx) => (
                   <div key={p.uid} className={`flex justify-between items-center p-3 rounded-2xl ${idx === 0 ? 'bg-yellow-50 border-2 border-yellow-200' : 'bg-gray-50'}`}>
                     <div className="flex items-center gap-3">
-                      <span className={`text-lg font-black w-6 ${idx === 0 ? 'text-yellow-600' : 'text-gray-400'}`}>{idx+1}</span>
-                      <img src={p.photoURL} className="w-8 h-8 rounded-full border border-white shadow-sm" alt={p.name} />
+                      <span className="text-lg font-black w-6 text-gray-400">{idx+1}</span>
+                      <img src={p.photoURL} className="w-8 h-8 rounded-full shadow-sm" alt={p.name} />
                       <span className="font-black text-gray-700 truncate max-w-[120px]">{p.name}</span>
                     </div>
-                    <span className="text-green-600 font-black text-xl">{p.score}마리</span>
+                    <span className="text-green-600 font-black text-xl">{p.score}점</span>
                   </div>
                 ))}
               </div>
@@ -340,34 +334,25 @@ const GameRoom: React.FC<GameRoomProps> = ({ user }) => {
                 <button
                   onClick={startGame}
                   className="w-full bg-green-500 hover:bg-green-600 text-white font-black py-5 rounded-[2rem] shadow-[0_6px_0_rgb(21,128,61)] transition-all active:shadow-none active:translate-y-[6px] text-2xl"
-                >
-                  한 번 더 대결!
-                </button>
+                >한 번 더 대결!</button>
               ) : (
-                <div className="p-4 bg-gray-100 rounded-2xl">
-                  <p className="text-gray-500 font-black">방장이 다시 시작하길 기다려요..</p>
-                </div>
+                <div className="p-4 bg-gray-100 rounded-2xl"><p className="text-gray-500 font-black text-lg">방장이 다시 시작하길 기다려요..</p></div>
               )}
               
-              <button
-                onClick={() => navigate('/lobby')}
-                className="mt-6 w-full text-gray-400 font-black text-lg py-2 hover:text-gray-600 transition-colors"
-              >
-                로비로 돌아가기
-              </button>
+              <button onClick={() => navigate('/lobby')} className="mt-6 w-full text-gray-400 font-black text-lg py-2">로비로 가기</button>
             </div>
           </div>
         )}
       </div>
 
-      {/* 실시간 리더보드 (미니) */}
+      {/* 리더보드 */}
       {room.status === 'playing' && (
-        <div className="absolute bottom-6 left-6 space-y-3 pointer-events-none">
+        <div className="absolute bottom-6 left-6 space-y-3 pointer-events-none z-20">
           {playersList.sort((a, b) => b.score - a.score).map((p, i) => (
             <div key={p.uid} className={`bg-white/90 backdrop-blur-sm p-3 rounded-[1.5rem] flex items-center gap-4 shadow-xl border-4 ${p.uid === user.uid ? 'border-green-400 scale-110 origin-left' : 'border-white'} transition-all`}>
               <div className="relative">
-                <img src={p.photoURL} className="w-10 h-10 rounded-full border-2 border-white shadow-sm" alt={p.name} />
-                <span className="absolute -top-2 -left-2 bg-yellow-400 text-[10px] font-black w-5 h-5 flex items-center justify-center rounded-full text-white border-2 border-white shadow-sm">{i+1}</span>
+                <img src={p.photoURL} className="w-10 h-10 rounded-full" alt={p.name} />
+                <span className="absolute -top-2 -left-2 bg-yellow-400 text-[10px] font-black w-5 h-5 flex items-center justify-center rounded-full text-white border-2 border-white">{i+1}</span>
               </div>
               <div className="flex flex-col">
                 <span className="text-[12px] font-black text-gray-500 leading-none">{p.name}</span>
@@ -380,29 +365,16 @@ const GameRoom: React.FC<GameRoomProps> = ({ user }) => {
 
       <style>{`
         @keyframes buzz {
-          0%, 100% { transform: translate(0, 0) rotate(-2deg); }
-          25% { transform: translate(2px, -2px) rotate(2deg); }
-          50% { transform: translate(-2px, 1px) rotate(-1deg); }
-          75% { transform: translate(1px, -1px) rotate(1deg); }
+          0%, 100% { transform: translate(0, 0) rotate(-3deg); }
+          25% { transform: translate(3px, -3px) rotate(3deg); }
+          50% { transform: translate(-3px, 2px) rotate(-2deg); }
+          75% { transform: translate(2px, -2px) rotate(2deg); }
         }
         .animate-buzz {
-          animation: buzz 0.1s linear infinite;
+          animation: buzz 0.08s linear infinite;
         }
-        .custom-scrollbar::-webkit-scrollbar {
-          width: 6px;
-        }
-        .custom-scrollbar::-webkit-scrollbar-thumb {
-          background-color: #4ade80;
-          border-radius: 10px;
-        }
-        @keyframes shake {
-          0%, 100% { transform: translateX(0); }
-          25% { transform: translateX(-5px); }
-          75% { transform: translateX(5px); }
-        }
-        .animate-shake {
-          animation: shake 0.2s ease-in-out 0s 2;
-        }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background-color: #4ade80; border-radius: 10px; }
       `}</style>
     </div>
   );

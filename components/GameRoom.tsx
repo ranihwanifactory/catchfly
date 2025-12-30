@@ -11,13 +11,14 @@ interface GameRoomProps {
 }
 
 const GAME_DURATION = 30; // 초 단위
+const FLY_LIFESPAN = 1500; // 파리가 화면에 머무는 시간 (밀리초)
 
 const GameRoom: React.FC<GameRoomProps> = ({ user }) => {
   const { roomId } = useParams<{ roomId: string }>();
   const navigate = useNavigate();
   const [room, setRoom] = useState<Room | null>(null);
   const [timeLeft, setTimeLeft] = useState(GAME_DURATION);
-  const [flies, setFlies] = useState<{ id: number; x: number; y: number; speedX: number; speedY: number }[]>([]);
+  const [flies, setFlies] = useState<{ id: number; x: number; y: number; createdAt: number; offset: number }[]>([]);
   const gameIntervalRef = useRef<any>(null);
   const flyIntervalRef = useRef<number | null>(null);
   const nextFlyId = useRef(0);
@@ -80,37 +81,46 @@ const GameRoom: React.FC<GameRoomProps> = ({ user }) => {
     }
   }, [room?.status, room?.gameStartedAt]);
 
+  // 파리 생성 및 소멸 로직
   useEffect(() => {
     if (room?.status === 'playing') {
+      // 파리 생성 타이머 (주기적으로 새로운 파리 등장)
       const spawnFly = () => {
         setFlies(prev => {
-          if (prev.length >= 15) return prev;
+          if (prev.length >= 20) return prev; // 최대 마리수 제한
           return [...prev, {
             id: ++nextFlyId.current,
-            x: Math.random() * 80 + 10,
-            y: Math.random() * 80 + 10,
-            speedX: (Math.random() - 0.5) * 1.5,
-            speedY: (Math.random() - 0.5) * 1.5,
+            x: Math.random() * 80 + 10, // 10% ~ 90% 범위 내 랜덤
+            y: Math.random() * 80 + 10, // 10% ~ 90% 범위 내 랜덤
+            createdAt: Date.now(),
+            offset: Math.random() * 1000 // 각 파리마다 다른 흔들림 효과를 위해
           }];
         });
       };
 
-      const spawnInterval = setInterval(spawnFly, 600);
+      const spawnInterval = setInterval(spawnFly, 350); // 더 자주 나타나게 설정
 
-      const moveFlies = () => {
-        setFlies(prev => prev.map(fly => {
-          let nx = fly.x + fly.speedX;
-          let ny = fly.y + fly.speedY;
-          let nsx = fly.speedX;
-          let nsy = fly.speedY;
-          if (nx < 5 || nx > 95) nsx *= -1;
-          if (ny < 5 || ny > 95) nsy *= -1;
-          return { ...fly, x: nx, y: ny, speedX: nsx, speedY: nsy };
-        }));
-        flyIntervalRef.current = requestAnimationFrame(moveFlies);
+      // 파리 수명 관리 및 움직임 애니메이션
+      const updateFlies = () => {
+        const now = Date.now();
+        setFlies(prev => 
+          prev
+            .filter(fly => now - fly.createdAt < FLY_LIFESPAN) // 수명이 다한 파리 삭제
+            .map(fly => {
+              // 실제 파리처럼 미세하게 떨리는 움직임 추가
+              const jitterX = (Math.sin((now + fly.offset) / 50) * 0.5);
+              const jitterY = (Math.cos((now + fly.offset) / 50) * 0.5);
+              return {
+                ...fly,
+                x: Math.max(5, Math.min(95, fly.x + jitterX)),
+                y: Math.max(5, Math.min(95, fly.y + jitterY)),
+              };
+            })
+        );
+        flyIntervalRef.current = requestAnimationFrame(updateFlies);
       };
 
-      flyIntervalRef.current = requestAnimationFrame(moveFlies);
+      flyIntervalRef.current = requestAnimationFrame(updateFlies);
       return () => {
         clearInterval(spawnInterval);
         if (flyIntervalRef.current) cancelAnimationFrame(flyIntervalRef.current);
@@ -262,27 +272,36 @@ const GameRoom: React.FC<GameRoomProps> = ({ user }) => {
 
         {room.status === 'playing' && (
           <div className="w-full h-full relative">
-            {flies.map(fly => (
-              <div
-                key={fly.id}
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  catchFly(fly.id);
-                }}
-                className="absolute w-16 h-16 flex items-center justify-center transition-transform active:scale-150 select-none animate-wiggle"
-                style={{
-                  left: `${fly.x}%`,
-                  top: `${fly.y}%`,
-                  transform: `translate(-50%, -50%) rotate(${Math.atan2(fly.speedY, fly.speedX) * (180/Math.PI)}deg)`,
-                }}
-              >
-                <div className="relative group cursor-pointer">
-                  <span className="text-6xl filter drop-shadow-2xl select-none block active:scale-75 transition-transform">🪰</span>
-                  {/* 터치 가이드 레이어 */}
-                  <div className="absolute inset-0 rounded-full bg-red-400/0 active:bg-red-400/20 scale-150 transition-all"></div>
+            {flies.map(fly => {
+              const now = Date.now();
+              const lifeLeft = FLY_LIFESPAN - (now - fly.createdAt);
+              const opacity = Math.min(1, lifeLeft / 300); // 사라지기 0.3초 전부터 투명해짐
+              const scale = lifeLeft > FLY_LIFESPAN - 200 ? 1.5 : (lifeLeft < 200 ? 0 : 1); // 등장/퇴장 애니메이션
+
+              return (
+                <div
+                  key={fly.id}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    catchFly(fly.id);
+                  }}
+                  className="absolute w-20 h-20 flex items-center justify-center select-none"
+                  style={{
+                    left: `${fly.x}%`,
+                    top: `${fly.y}%`,
+                    transform: `translate(-50%, -50%) scale(${scale})`,
+                    opacity: opacity,
+                    transition: 'transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.2s',
+                  }}
+                >
+                  <div className="relative group cursor-pointer active:scale-75 transition-transform">
+                    <span className="text-6xl filter drop-shadow-2xl select-none block animate-buzz">🪰</span>
+                    {/* 터치 판정 범위를 넓히기 위한 투명 레이어 */}
+                    <div className="absolute inset-0 rounded-full bg-red-400/0 active:bg-red-400/20 scale-150 transition-all"></div>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
             
             {/* 상단 현재 내 점수 표시 */}
             <div className="absolute top-4 left-4 bg-white/90 backdrop-blur-md px-6 py-3 rounded-3xl border-4 border-green-300 shadow-xl pointer-events-none">
@@ -360,12 +379,14 @@ const GameRoom: React.FC<GameRoomProps> = ({ user }) => {
       )}
 
       <style>{`
-        @keyframes wiggle {
-          0%, 100% { transform: scale(1) rotate(-5deg); }
-          50% { transform: scale(1.1) rotate(5deg); }
+        @keyframes buzz {
+          0%, 100% { transform: translate(0, 0) rotate(-2deg); }
+          25% { transform: translate(2px, -2px) rotate(2deg); }
+          50% { transform: translate(-2px, 1px) rotate(-1deg); }
+          75% { transform: translate(1px, -1px) rotate(1deg); }
         }
-        .animate-wiggle {
-          animation: wiggle 0.4s ease-in-out infinite;
+        .animate-buzz {
+          animation: buzz 0.1s linear infinite;
         }
         .custom-scrollbar::-webkit-scrollbar {
           width: 6px;
